@@ -3104,3 +3104,90 @@ A separate portal for store owners and managers to manage their storefronts, pro
   `firebase deploy --only hosting:stores` 
   `firebase deploy --only firestore:rules`
 - **Do not deploy functions** unless explicitly adding new backend logic (currently none needed for Phase 2).
+
+31. Update — 27 November 2026 (Session Handover #10 — The SSR & WhatsApp Preview Update)
+Read §0 (DO NOT CHANGE) first. This session focused heavily on fixing WhatsApp link previews (Open Graph tags) via a new Server-Side Rendering (SSR) Cloud Function, fixing the /store/ slugs, and resolving a few data-fetching bugs on the homepage and stores page.
+
+31.1 What was achieved today (The Big Win)
+Dynamic Open Graph (OG) tags for WhatsApp / Social Media.
+
+The Problem: Sharing a product link on WhatsApp showed the generic Ghost Shopper logo placeholder instead of the actual product image. This was because store.html is a static file without dynamic tags.
+
+The Solution: We built ssrStorePage, a new Cloud Function in functions/index.js.
+
+How it works: When a crawler (WhatsApp/Facebook) hits /store/:storeSlug/:productSlug, Firebase Hosting routes it to the function. The function reads store.html locally (to avoid network timeouts), queries Firestore to find the exact product, injects the actual product image and name into <meta property="og:..."> tags, and returns the modified HTML. Human users get the normal JS app.
+
+Fallback: If a product is not found, or it's a store-only link (/store/golden-gate...), it falls back to the store's logo or the default Ghost Shopper logo.
+
+Caching: Set to max-age=300 (5 mins) so if you change a product image, the WhatsApp preview updates within 5 minutes.
+
+Clean URLs & Slugs.
+
+The site now fully uses /store/golden-gate-super-cash-and-carry and /store/golden-gate-super-cash-and-carry/item-name.
+
+Deep Linking: store.js now reads the URL. If a product slug is present, it automatically opens the product modal on page load. This means a user clicking a WhatsApp link goes straight to the item.
+
+31.2 Critical Fixes Applied
+1. functions/index.js — Timeout Fix
+
+Problem: The first version of ssrStorePage used axios.get to fetch store.html from the live domain. This caused a 502 Timeout error because Cloud Functions cannot easily fetch from their own hosting domain without hitting routing loops.
+
+Fix: We copied store.html directly into the functions/ folder and used Node's fs.readFileSync() to read it locally. This is instant and never times out.
+
+2. The & vs And Firestore Bug (Specials disappearing)
+
+Problem: The new store.js queried specials using where('store', '==', storeData.name). However, the store document name was "Golden Gate Super Cash And Carry" while the specials document had "Golden Gate Super Cash & Carry". Firestore treats these as different, so specials disappeared.
+
+Fix: Changed the query in store.js to use the store's ID instead of its name: where('storeId', '==', storeData.id). This is 100% reliable.
+
+3. Homepage & Stores page only showing 30 of 55 specials
+
+Problem: The query where('active', '!=', false) + orderBy('active') + orderBy('createdAt') requires a composite index in Firestore. If the index is missing, Firestore throws a silent error, and the code fell back to a query that might not return everything.
+
+Fix: Replaced the complex query in both index.js and stores.js with a simple where('active', '==', true). Since the JavaScript filters out expired dates after fetching, we don't need the complex ordering in the database query. This bypasses the index requirement entirely.
+
+4. Product Modal "Visit Store" Button
+
+Problem: The button was generating the store URL from the store name (golden-gate-super-cash-carry), which caused a 404 because the actual store slug is based on the exact name (golden-gate-super-cash-and-carry).
+
+Fix: Updated product-modal.js. It now takes the storeId from the product, finds the store in the _allStores array, and builds the URL using the exact store name.
+
+31.3 Files Changed Today
+functions/index.js — Added ssrStorePage (reads store.html locally, injects OG tags).
+
+functions/store.html — NEW FILE. A copy of the store HTML placed here specifically for the SSR function to read.
+
+firebase.json — Updated rewrites for default and test targets to route /store/** to the ssrStorePage function.
+
+public/js/store.js — Fixed specials query to use storeId; added deep-link modal opening.
+
+public/js/index.js — Simplified specials query.
+
+public/js/stores.js — Simplified specials query.
+
+public/js/product-modal.js — Fixed the "Visit Store" URL generation.
+
+public/sw.js — Bumped cache version to force PWA updates.
+
+31.4 DO NOT CHANGE (additions to §0)
+Do NOT delete functions/store.html. The ssrStorePage function reads this file directly from the disk. If it's deleted, WhatsApp previews will break.
+
+Do NOT change the ssrStorePage fetch logic back to axios. It must use fs.readFileSync to avoid the 502 Timeout.
+
+Do NOT change the specials query to use storeData.name. Always use storeData.id (storeId) to avoid the & vs And mismatch.
+
+Do NOT put orderBy back into the specials query in index.js or stores.js. It requires an index and causes silent failures. Fetch by active == true and filter in JS.
+
+31.5 Pending / Known Issues
+Service Worker Caching: When updating shared files like product-modal.js or store.js, the cache version in sw.js must be bumped so PWAs get the new code.
+
+WhatsApp Cache: If you test a link that you've already sent on WhatsApp, it will show the old preview. Add ?v=1 to the end of the URL to force WhatsApp to re-crawl it.
+
+31.6 How to deploy this specific update
+bash
+# 1. Deploy the function (reads store.html)
+firebase deploy --only functions:ssrStorePage
+
+# 2. Deploy the hosting rules (routes /store/ to the function)
+firebase deploy --only hosting:default
+End of Addendum — 27 November 2026 (Session #10)

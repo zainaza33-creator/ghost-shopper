@@ -301,28 +301,6 @@ html, body {
 }
 .store-specials-section .specials-scroll::-webkit-scrollbar { display: none; }
 
-.special-time-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  background: #fee2e2;
-  color: #991b1b;
-  font-size: 0.6rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: var(--radius-full);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  z-index: 3;
-}
-.special-time-badge.ending { animation: pulse-badge 1.6s ease-in-out infinite; }
-@keyframes pulse-badge {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.08); }
-}
 
 /* ============================================================
    5. BROWSE ITEMS

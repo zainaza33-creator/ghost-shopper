@@ -4,8 +4,8 @@ import {
   getAuth, 
   signInWithPhoneNumber, 
   RecaptchaVerifier,
-  onAuthStateChanged,   // ← ADD THIS
-  signOut               // ← ADD THIS
+  onAuthStateChanged,
+  signOut
 } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
 import { 
   getFirestore,
@@ -43,8 +43,8 @@ const functions = getFunctions(app);
 export { 
   app, auth, db, storage, functions,
   signInWithPhoneNumber, RecaptchaVerifier,
-  onAuthStateChanged,   // ← ADD THIS
-  signOut,              // ← ADD THIS
+  onAuthStateChanged,
+  signOut,
   doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, where,
   serverTimestamp, orderBy, limit, writeBatch, runTransaction,
   arrayUnion, arrayRemove, updateDoc, deleteDoc, addDoc,

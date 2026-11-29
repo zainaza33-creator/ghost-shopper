@@ -13,6 +13,9 @@
         ],
         "stores": [
           "ghoststores"
+        ],
+        "test": [
+          "ghost-tester"
         ]
       }
     }

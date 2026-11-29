@@ -21,7 +21,11 @@
       "rewrites": [
         {
           "source": "/store/**",
-          "destination": "/store.html"
+          "function": "ssrStorePage"
+        },
+        {
+          "source": "**",
+          "destination": "/index.html"
         }
       ],
       "ignore": [
@@ -57,6 +61,26 @@
         }
       ],
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
+    },
+    {
+      "target": "test",
+      "public": "public-test",
+      "cleanUrls": true,
+      "rewrites": [
+        {
+          "source": "/store/**",
+          "function": "ssrStorePage"
+        },
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ]
     }
   ],
   "emulators": {
@@ -67,7 +91,8 @@
       "port": 5001
     },
     "hosting": {
-      "port": 5000
+      "port": 5000,
+      "host": "0.0.0.0"
     },
     "storage": {
       "port": 9199

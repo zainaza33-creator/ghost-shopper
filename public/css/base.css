@@ -3697,3 +3697,58 @@ input, textarea, select { font-family: inherit; font-size: 1rem; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* ============================================================
+   SPECIAL CARD OVERLAYS — Stacked vertically on the left
+   ============================================================ */
+.special-card {
+  position: relative;
+}
+
+.special-card-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  background: var(--orange);
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.special-time-badge {
+  position: absolute;
+  top: 34px; /* Pushed down below the tag */
+  left: 8px; /* Aligned left */
+  z-index: 3;
+  background: #fee2e2; /* Soft red */
+  color: #991b1b;
+  font-size: 0.58rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.special-time-badge.ending {
+  animation: pulse-badge 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse-badge {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.08); }
+}

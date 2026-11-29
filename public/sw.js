@@ -15,7 +15,7 @@
 // ============================================================
 
 // Increment the version so the browser knows to update the cache
-const CACHE_VERSION = 'ghost-shopper-v5.6.8'; 
+const CACHE_VERSION = 'ghost-shopper-v5.7.7'; 
 const OFFLINE_URL = 'offline.html';
 
 const PRECACHE_URLS = [

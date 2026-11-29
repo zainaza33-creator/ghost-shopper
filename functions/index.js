@@ -1749,3 +1749,213 @@ exports.onItemRequestCreated = onDocumentCreated('itemRequests/{requestId}', asy
     await sendPushNotificationToAdmins('🛒 Item request', `${itemName} at ${storeName}`, { type: 'item_request', requestId, storeName, itemName });
   } catch (err) { logger.error('Admin push for item request failed:', err); }
 });
+
+// ============================================================
+//  28. ssrStorePage — Dynamic Open Graph tags for /store/** links
+// ============================================================
+
+const SSR_FALLBACK_LOGO = 'https://ghostshopza.web.app/img/ghost-shopper-logo.png';
+const fs = require('fs');
+const path = require('path');
+
+// Read store.html directly from the functions directory
+const SSR_HTML_FILE_PATH = path.join(__dirname, 'store.html');
+let SSR_HTML_CACHE = null;
+
+function ssrGetStoreHtml() {
+  if (SSR_HTML_CACHE) return SSR_HTML_CACHE;
+  try {
+    SSR_HTML_CACHE = fs.readFileSync(SSR_HTML_FILE_PATH, 'utf8');
+    return SSR_HTML_CACHE;
+  } catch (err) {
+    logger.error('ssrStorePage: failed to read local store.html', err);
+    return '<!DOCTYPE html><html><head><title>Ghost Shopper</title></head><body><h1>Ghost Shopper</h1></body></html>';
+  }
+}
+
+function ssrSlugifyStoreName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
+
+function ssrSlugifyProductName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
+
+function ssrEscapeHtml(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function ssrInjectOgTags(originalHtml, tags) {
+  const block = [
+    '',
+    '  <!-- ===== Ghost Shopper dynamic OG tags (SSR) ===== -->',
+    `  <meta property="og:type" content="${ssrEscapeHtml(tags.type || 'website')}" />`,
+    `  <meta property="og:site_name" content="${ssrEscapeHtml(tags.siteName || 'Ghost Shopper')}" />`,
+    `  <meta property="og:title" content="${ssrEscapeHtml(tags.title || 'Ghost Shopper — Local Deliveries')}" />`,
+    `  <meta property="og:description" content="${ssrEscapeHtml(tags.description || 'Shop from your favourite local stores in Verulam.')}" />`,
+    `  <meta property="og:image" content="${ssrEscapeHtml(tags.image || SSR_FALLBACK_LOGO)}" />`,
+    `  <meta property="og:image:width" content="1200" />`,
+    `  <meta property="og:image:height" content="630" />`,
+    `  <meta property="og:url" content="${ssrEscapeHtml(tags.url || '')}" />`,
+    '',
+    `  <meta name="twitter:card" content="summary_large_image" />`,
+    `  <meta name="twitter:title" content="${ssrEscapeHtml(tags.title || 'Ghost Shopper')}" />`,
+    `  <meta name="twitter:description" content="${ssrEscapeHtml(tags.description || 'Shop from your favourite local stores in Verulam.')}" />`,
+    `  <meta name="twitter:image" content="${ssrEscapeHtml(tags.image || SSR_FALLBACK_LOGO)}" />`,
+    '  <!-- ===== /Ghost Shopper dynamic OG tags ===== -->',
+    ''
+  ].join('\n');
+
+  const titleClose = originalHtml.match(/<\/title>/i);
+  if (titleClose && typeof titleClose.index === 'number') {
+    const insertAt = titleClose.index + titleClose[0].length;
+    return originalHtml.slice(0, insertAt) + block + originalHtml.slice(insertAt);
+  }
+  const headOpen = originalHtml.match(/<head[^>]*>/i);
+  if (headOpen && typeof headOpen.index === 'number') {
+    const insertAt = headOpen.index + headOpen[0].length;
+    return originalHtml.slice(0, insertAt) + block + originalHtml.slice(insertAt);
+  }
+  return originalHtml;
+}
+
+function ssrBuildPriceDescription(product) {
+  if (!product) return '';
+  const base = Number(product.price) || 0;
+  const onSpecial = product.onSpecial === true;
+  const special = Number(product.specialPrice) || 0;
+  const activePrice = (onSpecial && special > 0) ? special : base;
+  const desc = (product.desc || product.description || '').trim();
+  const priceBit = activePrice > 0 ? `R${activePrice.toFixed(2)}` : '';
+  const specialBit = (onSpecial && special > 0 && base > special) ? ` (was R${base.toFixed(2)})` : '';
+  if (desc && priceBit) return `${desc} — ${priceBit}${specialBit}`;
+  if (priceBit) return `${priceBit}${specialBit}`;
+  if (desc) return desc;
+  return '';
+}
+
+exports.ssrStorePage = onRequest(async (req, res) => {
+  const hostname = (req.headers.host || 'ghostshopza.web.app').split(':')[0];
+  const path = req.path || '/';
+  const protocol = req.protocol || 'https';
+  const fullUrl = `${protocol}://${hostname}${req.originalUrl || path}`;
+
+  // Parse: /store/:storeSlug[/:productSlug]
+  const parts = path.split('/').filter(Boolean);
+  const storeSlug = parts[0] === 'store' ? (parts[1] || '') : '';
+  const productSlug = parts[0] === 'store' ? (parts[2] || '') : '';
+
+  const html = ssrGetStoreHtml();
+
+  if (!storeSlug) {
+    const out = ssrInjectOgTags(html, {
+      title: 'Ghost Shopper — Local Deliveries',
+      description: 'Shop from your favourite local stores in Verulam.',
+      image: SSR_FALLBACK_LOGO,
+      url: fullUrl
+    });
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+    res.status(200).send(out);
+    return;
+  }
+
+  try {
+    const storesSnap = await db.collection('stores').get();
+    let matchedStore = null;
+    storesSnap.forEach(docSnap => {
+      if (matchedStore) return;
+      const data = docSnap.data();
+      if (ssrSlugifyStoreName(data.name) === storeSlug) {
+        matchedStore = { id: docSnap.id, ...data };
+      }
+    });
+
+    if (!matchedStore) {
+      const out = ssrInjectOgTags(html, {
+        title: 'Ghost Shopper — Store',
+        description: 'Shop from your favourite local stores in Verulam.',
+        image: SSR_FALLBACK_LOGO,
+        url: fullUrl
+      });
+      res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+      res.status(200).send(out);
+      return;
+    }
+
+    if (!productSlug) {
+      const storeLogo = (matchedStore.logo || '').trim();
+      const storeDesc = (matchedStore.description || '').trim() || 'Shop from this store on Ghost Shopper.';
+      const out = ssrInjectOgTags(html, {
+        type: 'business.business',
+        title: `${matchedStore.name || 'Store'} — Ghost Shopper`,
+        description: storeDesc,
+        image: storeLogo || SSR_FALLBACK_LOGO,
+        url: fullUrl
+      });
+      res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+      res.status(200).send(out);
+      return;
+    }
+
+    const productsSnap = await db.collection('products').where('storeId', '==', matchedStore.id).get();
+    let matchedProduct = null;
+    productsSnap.forEach(docSnap => {
+      if (matchedProduct) return;
+      const data = docSnap.data();
+      if (ssrSlugifyProductName(data.name) === productSlug) {
+        matchedProduct = { id: docSnap.id, ...data };
+      }
+    });
+
+    if (!matchedProduct) {
+      const out = ssrInjectOgTags(html, {
+        title: `${matchedStore.name || 'Store'} — Ghost Shopper`,
+        description: (matchedStore.description || '').trim() || 'Shop from this store on Ghost Shopper.',
+        image: (matchedStore.logo || '').trim() || SSR_FALLBACK_LOGO,
+        url: fullUrl
+      });
+      res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+      res.status(200).send(out);
+      return;
+    }
+
+    const productImage = (matchedProduct.image || '').trim();
+    const productName = matchedProduct.name || 'Product';
+    const priceDesc = ssrBuildPriceDescription(matchedProduct);
+    const description = priceDesc || `Available at ${matchedStore.name || 'this store'} on Ghost Shopper.`;
+
+    const out = ssrInjectOgTags(html, {
+      type: 'product',
+      title: `${productName} — ${matchedStore.name || 'Ghost Shopper'}`,
+      description,
+      image: productImage || SSR_FALLBACK_LOGO,
+      url: fullUrl
+    });
+
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+    res.status(200).send(out);
+  } catch (err) {
+    logger.error('ssrStorePage: unexpected error', err);
+    const out = ssrInjectOgTags(html, {
+      title: 'Ghost Shopper — Store',
+      description: 'Shop from your favourite local stores in Verulam.',
+      image: SSR_FALLBACK_LOGO,
+      url: fullUrl
+    });
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+    res.status(200).send(out);
+  }
+});

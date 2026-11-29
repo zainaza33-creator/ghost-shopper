@@ -448,11 +448,21 @@ export function openProductModal(item) {
   const visitBtn = modal.querySelector('#pmVisitBtn');
   if (visitBtn) {
     visitBtn.addEventListener('click', () => {
-      if (!product.store) {
+      if (!product.storeId) {
         showToast('Store information not available.');
         return;
       }
-      const storeSlug = product.store.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      
+      // Find the store in our globally loaded _allStores list
+      const targetStore = _allStores.find(s => s.id === product.storeId);
+      
+      if (!targetStore || !targetStore.name) {
+        showToast('Store not found.');
+        return;
+      }
+
+      // Generate the correct slug from the official store name
+      const storeSlug = targetStore.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
       window.location.href = `/store/${storeSlug}`;
     });
   }

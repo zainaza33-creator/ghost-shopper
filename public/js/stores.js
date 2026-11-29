@@ -179,44 +179,66 @@ async function loadStoresAndProducts() {
 // ============================================================
 async function loadSpecials() {
   try {
-    let snap;
-    try {
-      const q1 = query(
-        collection(db, 'specials'),
-        where('active', '!=', false),
-        orderBy('active'),
-        orderBy('createdAt', 'desc'),
-        limit(100)
-      );
-      snap = await getDocs(q1);
-    } catch (_) {
-      const q2 = query(collection(db, 'specials'), orderBy('createdAt', 'desc'), limit(100));
-      snap = await getDocs(q2);
-    }
+    // Fetch all active specials without needing a composite index
+    const q = query(
+      collection(db, 'specials'),
+      where('active', '==', true)
+    );
+    const snap = await getDocs(q);
 
     allSpecials = [];
     const now = new Date();
+    // Helper to check if a special is active right now
+    function isSpecialActive(special, now = new Date()) {
+      const today = new Date(now);
+      today.setHours(0, 0, 0, 0); // Today at midnight
+
+      // 1. Check Start Date (hide future specials)
+      if (special.startDate) {
+        let start;
+        if (typeof special.startDate === 'string') {
+          start = new Date(special.startDate + 'T00:00:00');
+        } else {
+          start = special.startDate.toDate ? special.startDate.toDate() : new Date(special.startDate);
+          start.setHours(0, 0, 0, 0);
+        }
+        if (!isNaN(start) && start > today) return false; 
+      }
+
+      // 2. Check End Date (hide expired specials)
+      if (special.endDate) {
+        let end;
+        if (typeof special.endDate === 'string') {
+          end = new Date(special.endDate + 'T00:00:00');
+        } else {
+          end = special.endDate.toDate ? special.endDate.toDate() : new Date(special.endDate);
+          end.setHours(0, 0, 0, 0);
+        }
+        if (!isNaN(end) && end < today) return false;
+      }
+
+      return true; // It's active
+    }
+
     snap.forEach(d => {
       const data = d.data();
       if (data.active === false) return;
 
-      if (data.endDate) {
-        // Handle both Firestore Timestamps and plain string dates
-        let end;
-        if (typeof data.endDate === 'string') {
-          end = new Date(data.endDate + 'T23:59:59');
-        } else {
-          end = data.endDate.toDate ? data.endDate.toDate() : new Date(data.endDate);
-        }
-        
-        if (!isNaN(end)) {
-          // Force end time to 23:59:59 on that day
-          end.setHours(23, 59, 59, 999);
-          if (end < now) return;
-        }
-      }
+      // Use the new function to validate dates
+      if (!isSpecialActive(data)) return;
 
-      allSpecials.push({ id: d.id, ...data });
+      // Calculate days left for the badge
+      const endRaw = data.endDate;
+      const endDate = endRaw?.toDate ? endRaw.toDate() : (endRaw ? new Date(endRaw) : null);
+      const daysLeft = endDate ? Math.ceil((endDate - now) / 86400000) : 0;
+      
+      allSpecials.push({ 
+        id: d.id, 
+        ...data,
+        endDate,
+        daysLeft,
+        timeStatus: (endDate && daysLeft <= 3) ? 'ending_soon' : 'active'
+      });
     });
 
     console.log('📢 Stores page specials loaded:', allSpecials.length);
@@ -257,10 +279,19 @@ function renderSpecialsRail() {
     const oldPrice = (typeof s.oldPrice === 'number' && s.oldPrice > 0)
       ? `<span class="special-card-old">R${s.oldPrice.toFixed(2)}</span>` : '';
     const tag = s.tag ? `<span class="special-card-tag">${escapeHtml(s.tag)}</span>` : '';
+    
+    // FORCE THE BADGE TO SHOW IF THERE IS AN END DATE
+    let badge = '';
+    if (s.endDate && typeof s.daysLeft === 'number') {
+       const label = s.daysLeft <= 0 ? 'Ends today' : `${s.daysLeft}d left`;
+       const urgencyClass = s.daysLeft <= 3 ? 'ending' : '';
+       badge = `<span class="special-time-badge ${urgencyClass}"><i class="fas fa-clock"></i> ${label}</span>`;
+    }
 
     return `
       <article class="special-card" data-id="${s.id}">
         ${tag}
+        ${badge} <!-- ADDED THIS HERE -->
         <img class="special-card-img" src="${escapeHtml(img)}" alt="${escapeHtml(s.item || 'Special')}" loading="lazy" decoding="async" onerror="this.src='img/placeholder.jpg'" />
         <button class="special-card-add-btn" type="button" aria-label="Add ${escapeHtml(s.item || 'special')} to cart" data-special-id="${s.id}">
           <i class="fas fa-plus" aria-hidden="true"></i>
